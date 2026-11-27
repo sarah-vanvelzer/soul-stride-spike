@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-const db = new DatabaseSync('soul-stride.db'); 
+export const db = new DatabaseSync('soul-stride.db'); 
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS runs (
