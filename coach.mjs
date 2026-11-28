@@ -60,11 +60,13 @@ const avgSecondsPerKm = totalSeconds / totalKm;
 const plannedRun = { type: 'tempo', distance_km: 8, notes: '3 km at tempo pace' };
 plannedRun.estimated_minutes = Math.round((avgSecondsPerKm * plannedRun.distance_km) / 60);
 
-const checkIn = { feeling: 3, sleep_hours: 8, minutes_available: 100, note: 'feeling fantastic' };
+const checkIn = { feeling: 5, sleep_hours: 8, minutes_available: 100, note: 'legs are dead' };
+checkIn.note = checkIn.note?.trim() || null;
 
 if (checkIn.minutes_available < 15) {
     console.log({
         decision: 'move',
+        note_response: null,
         todays_run: null,
         reason: 'No time for a run today, and that is completely fine',
         still_on_track: true,
@@ -87,8 +89,17 @@ then decide whether to keep, adjust, swap, skip, or move today's run, and explai
 CHECK-IN SCALE: feeling is 1-5 (1 = awful, 5 = great). sleep_hours is last night's sleep.
 minutes_available is the most time they have today.
 
+THE NOTE (most important input):
+- The runner chose to write it, so it matters more than any number.
+- If the note names a specific physical feeling (sore, dead legs, tight, tired), it wins over the
+  feeling score. If the note is worse than the score, ADJUST (easier or shorter). Don't skip.
+- If the note is better than the score, keep the plan as written. Don't make it harder.
+- Only point out a mismatch if it's big (e.g. 1 vs "fantastic"). A 3 with a positive note is fine.
+- Never let the note override pain, injury or illness. Those always mean REST.
+- If note is null, the runner didn't write one. Set note_response to null and decide using the numbers.
+
 HOW TO DECIDE:
-- Default to KEEP. Mild tiredness or "heavy legs" alone is normal in training and is not a reason to skip.
+- Default to KEEP. Feeling a bit tired is normal in training and is not a reason to skip.
   Don't be an excuse machine: if the plan is reasonable, say "do the run".
 - ADJUST (same type, easier or shorter) if: feeling is 2, OR sleep is under 6 hours,
   OR minutes_available is less than the planned run needs. If time is short, shorten it but keep the key part
@@ -101,13 +112,6 @@ HOW TO DECIDE:
   and the runner's recent pace to check. Never prescribe a run longer than the time they have.
 - MOVE if there isn't enough time for a run worth doing today (even shortened).
   Suggest doing it on another day this week. Moving a run is normal, not a failure.
-- The note is the most important input. The runner took the time to write it.
-  Always respond to it directly in the reason.
-- If the note conflicts with the numbers (e.g. feeling 3 but "feeling fantastic"),
-  trust the note, but mention the mismatch briefly.
-- Exception: never let the note override a REST signal (pain, injury, illness).
-- Judge consistency by comparing runsLast14Days to goal.runs_per_week × 2,
-  AND kmLast14Days to goal.weekly_km × 2. Fewer runs is fine if the distance adds up.
 - ON TRACK: use kmPercent (their distance over the last 14 days as a % of their goal).
   - 80% or more: on track. You can be encouraging.
   - 50–79%: still on track, but say honestly that they're a bit under, with no guilt,
@@ -127,6 +131,9 @@ ${JSON.stringify(briefing, null, 2)}
 Reply ONLY with JSON in exactly this shape:
 {
   "decision": "keep" | "adjust" | "swap" | "rest" | "move",
+  "note_response": "1 sentence responding directly to their note. If the note and the feeling score
+                  don't match, say so (e.g. 'You rated yourself a 3 but said you feel fantastic,
+                  so I'm going with your note.') or null if no note",
   "todays_run": { "type": string, "distance_km": number, "notes": string } or null if rest or move,
   "reason": "1-2 sentences, mentioning a specific number from their data",
   "still_on_track": true | false,
