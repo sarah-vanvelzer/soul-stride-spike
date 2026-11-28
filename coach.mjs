@@ -11,7 +11,12 @@ const recentRuns = db.prepare(
 const { count: runsLast14Days } = db.prepare(`
     SELECT COUNT(*) AS count FROM runs
     WHERE start_time >= date('now', 'localtime', '-14 days')
-`).get()
+`).get();
+
+const { km: kmLast14Days } = db.prepare(`
+    SELECT ROUND(SUM(distance_m) / 1000, 1) AS km FROM runs
+    WHERE start_time >= date('now', 'localtime', '-14 days')
+`).get();
 
 function formatPace(durationS, distanceM) {
     const secondsPerKm = durationS / (distanceM / 1000);
@@ -68,9 +73,11 @@ if (checkIn.minutes_available < 15) {
     process.exit(0);
 }
 
-const goal = { race: '10K', race_date: '2027-03-15', runs_per_week: 3 };
+const goal = { race: '10K', race_date: '2027-03-15', runs_per_week: 3, weekly_km: 20 };
+const kmTarget = goal.weekly_km * 2;
+const kmPercent = Math.round((kmLast14Days / kmTarget) * 100);
 const today = new Date().toLocaleDateString('en-CA');
-const briefing = { today, goal, runsLast14Days, recentRuns: friendlyRuns, plannedRun, checkIn };
+const briefing = { today, goal, runsLast14Days, kmLast14Days, kmPercent, recentRuns: friendlyRuns, plannedRun, checkIn };
 
 const prompt = `
 You are Soul Stride, a running coach for busy people (parents, full-time workers, students).
@@ -94,16 +101,25 @@ HOW TO DECIDE:
   and the runner's recent pace to check. Never prescribe a run longer than the time they have.
 - MOVE if there isn't enough time for a run worth doing today (even shortened).
   Suggest doing it on another day this week. Moving a run is normal, not a failure.
-- Only make claims the briefing supports. Don't mention consistency unless you've compared their runs per week to their goal
-- Judge consistency ONLY by comparing runsLast14Days to goal.runs_per_week × 2.
-  Don't claim consistency the numbers don't show.
+- The note is the most important input. The runner took the time to write it.
+  Always respond to it directly in the reason.
+- If the note conflicts with the numbers (e.g. feeling 3 but "feeling fantastic"),
+  trust the note, but mention the mismatch briefly.
+- Exception: never let the note override a REST signal (pain, injury, illness).
+- Judge consistency by comparing runsLast14Days to goal.runs_per_week × 2,
+  AND kmLast14Days to goal.weekly_km × 2. Fewer runs is fine if the distance adds up.
+- ON TRACK: use kmPercent (their distance over the last 14 days as a % of their goal).
+  - 80% or more: on track. You can be encouraging.
+  - 50–79%: still on track, but say honestly that they're a bit under, with no guilt,
+    e.g. "26 km over 2 weeks, about 66% of your target, with plenty of time before March." (use your own words)
+  - Under 50%: not on track. Suggest one realistic change (e.g. one extra short run a week).
+  Always say the real percentage. Only use words like "great momentum" at 80% or above.
+  Fewer runs than runs_per_week is fine if kmPercent is 80% or more.
 
 TONE:
 - Friendly, direct, like a coach who believes in them. Never use guilt.
 - Never say "missed", "behind", "failed" or "lose fitness".
 - Mention 1-2 specific numbers from their data so they know you actually looked.
-- One adjusted or easier day does not put a runner off track. Only say not on track if
-  they're consistently running much less than their goal for weeks.
 
 BRIEFING:
 ${JSON.stringify(briefing, null, 2)}
