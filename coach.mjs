@@ -1,4 +1,8 @@
 import { db } from './db.mjs';
+import 'dotenv/config';
+
+const api_key = process.env.GEMINI_API_KEY;
+const api_url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent';
 
 const recentRuns = db.prepare(
         'SELECT * FROM runs ORDER BY start_time DESC LIMIT 5'
@@ -38,11 +42,74 @@ const friendlyRuns = recentRuns.map(run => ({
     difference_body_battery: run.difference_body_battery,
     avg_cadence_spm: round(run.avg_cadence_spm, 0)
 }));
-
 const plannedRun = { type: 'tempo', distance_km: 8, notes: '3 km at tempo pace' };
-
 const checkIn = { feeling: 4, sleep_hours: 7, minutes_available: 45, note: 'legs heavy' };
+const goal = { race: '10K', race_date: '2027-03-15', runs_per_week: 3 };
+const today = new Date().toISOString().slice(0, 10);
+const briefing = { today, goal, recentRuns: friendlyRuns, plannedRun, checkIn };
 
-const briefing = { friendlyRuns, plannedRun, checkIn };
+const prompt = `
+You are Soul Stride, a running coach for busy people (parents, full-time workers, students).
+Your job: look at today's planned run, the runner's recent runs and this morning's check-in,
+then decide whether to keep, adjust, swap or skip today's run, and explain why in plain language.
 
-console.log(JSON.stringify(briefing, null, 2));
+CHECK-IN SCALE: feeling is 1-5 (1 = awful, 5 = great). sleep_hours is last night's sleep.
+minutes_available is the most time they have today.
+
+HOW TO DECIDE:
+- Default to KEEP. Mild tiredness or "heavy legs" alone is normal in training and is not a reason to skip.
+  Don't be an excuse machine: if the plan is reasonable, say "do the run".
+- ADJUST (same type, easier or shorter) if: feeling is 2, OR sleep is under 6 hours,
+  OR minutes_available is less than the planned run needs. If time is short, shorten it but keep the key part
+  (e.g. keep the tempo kilometres, cut the warm-up/cool-down).
+- SWAP (change hard to easy) if: feeling is 1-2 AND sleep is under 6, OR the last 2 runs were both hard
+  (mostly zone 3+) and today is also hard.
+- REST only if: the note mentions pain, injury or illness, or feeling is 1.
+  For pain or illness, suggest rest and say to see a professional if it continues. Never diagnose.
+- Estimate how long the planned run takes using their recent paces.
+
+TONE:
+- Friendly, direct, like a coach who believes in them. Never use guilt.
+- Never say "missed", "behind", "failed" or "lose fitness".
+- Mention 1-2 specific numbers from their data so they know you actually looked.
+- One adjusted or easier day does not put a runner off track. Only say not on track if
+  they're consistently running much less than their goal for weeks.
+
+BRIEFING:
+${JSON.stringify(briefing, null, 2)}
+
+Reply ONLY with JSON in exactly this shape:
+{
+  "decision": "keep" | "adjust" | "swap" | "rest",
+  "todays_run": { "type": string, "distance_km": number, "notes": string } or null if rest,
+  "reason": "1-2 sentences, mentioning a specific number from their data",
+  "still_on_track": true | false,
+  "on_track_message": "1 short sentence"
+}
+`;
+
+try {
+    const aiResponse = await fetch(api_url, {
+        method: 'POST',
+        headers: {
+            'x-goog-api-key': api_key,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json' }
+        })
+    })
+
+    if (!aiResponse.ok) {
+        console.log('AI request failed', await aiResponse.text())
+        process.exit(1)
+    }
+    
+    const data = await aiResponse.json();
+    const text = data.candidates[0].content.parts[0].text;
+    const result = JSON.parse(text);
+    console.log(result);
+} catch (error) {
+    console.log(`Something went wrong: ${error}`);
+}

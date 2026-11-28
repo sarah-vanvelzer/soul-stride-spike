@@ -21,5 +21,3 @@ db.exec(`
     avg_cadence_spm REAL
     )
 `)
-
-console.log('Table ready');
