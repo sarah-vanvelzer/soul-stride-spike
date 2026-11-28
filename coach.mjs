@@ -2,11 +2,16 @@ import { db } from './db.mjs';
 import 'dotenv/config';
 
 const api_key = process.env.GEMINI_API_KEY;
-const api_url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent';
+const api_url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
 const recentRuns = db.prepare(
         'SELECT * FROM runs ORDER BY start_time DESC LIMIT 5'
-    ).all();
+).all();
+
+const { count: runsLast14Days } = db.prepare(`
+    SELECT COUNT(*) AS count FROM runs
+    WHERE start_time >= date('now', 'localtime', '-14 days')
+`).get()
 
 function formatPace(durationS, distanceM) {
     const secondsPerKm = durationS / (distanceM / 1000);
@@ -42,16 +47,35 @@ const friendlyRuns = recentRuns.map(run => ({
     difference_body_battery: run.difference_body_battery,
     avg_cadence_spm: round(run.avg_cadence_spm, 0)
 }));
+
+const totalSeconds = recentRuns.reduce((sum, run) => sum + run.duration_s, 0);
+const totalKm = recentRuns.reduce((sum, run) => sum + (run.distance_m / 1000), 0);
+const avgSecondsPerKm = totalSeconds / totalKm;
+
 const plannedRun = { type: 'tempo', distance_km: 8, notes: '3 km at tempo pace' };
-const checkIn = { feeling: 4, sleep_hours: 7, minutes_available: 45, note: 'legs heavy' };
+plannedRun.estimated_minutes = Math.round((avgSecondsPerKm * plannedRun.distance_km) / 60);
+
+const checkIn = { feeling: 3, sleep_hours: 8, minutes_available: 100, note: 'feeling fantastic' };
+
+if (checkIn.minutes_available < 15) {
+    console.log({
+        decision: 'move',
+        todays_run: null,
+        reason: 'No time for a run today, and that is completely fine',
+        still_on_track: true,
+        on_track_message: "We'll fit this run in another day this week."
+    });
+    process.exit(0);
+}
+
 const goal = { race: '10K', race_date: '2027-03-15', runs_per_week: 3 };
-const today = new Date().toISOString().slice(0, 10);
-const briefing = { today, goal, recentRuns: friendlyRuns, plannedRun, checkIn };
+const today = new Date().toLocaleDateString('en-CA');
+const briefing = { today, goal, runsLast14Days, recentRuns: friendlyRuns, plannedRun, checkIn };
 
 const prompt = `
 You are Soul Stride, a running coach for busy people (parents, full-time workers, students).
 Your job: look at today's planned run, the runner's recent runs and this morning's check-in,
-then decide whether to keep, adjust, swap or skip today's run, and explain why in plain language.
+then decide whether to keep, adjust, swap, skip, or move today's run, and explain why in plain language.
 
 CHECK-IN SCALE: feeling is 1-5 (1 = awful, 5 = great). sleep_hours is last night's sleep.
 minutes_available is the most time they have today.
@@ -66,7 +90,13 @@ HOW TO DECIDE:
   (mostly zone 3+) and today is also hard.
 - REST only if: the note mentions pain, injury or illness, or feeling is 1.
   For pain or illness, suggest rest and say to see a professional if it continues. Never diagnose.
-- Estimate how long the planned run takes using their recent paces.
+- todays_run must fit inside minutes_available. Use plannedRun.estimated_minutes
+  and the runner's recent pace to check. Never prescribe a run longer than the time they have.
+- MOVE if there isn't enough time for a run worth doing today (even shortened).
+  Suggest doing it on another day this week. Moving a run is normal, not a failure.
+- Only make claims the briefing supports. Don't mention consistency unless you've compared their runs per week to their goal
+- Judge consistency ONLY by comparing runsLast14Days to goal.runs_per_week × 2.
+  Don't claim consistency the numbers don't show.
 
 TONE:
 - Friendly, direct, like a coach who believes in them. Never use guilt.
@@ -80,8 +110,8 @@ ${JSON.stringify(briefing, null, 2)}
 
 Reply ONLY with JSON in exactly this shape:
 {
-  "decision": "keep" | "adjust" | "swap" | "rest",
-  "todays_run": { "type": string, "distance_km": number, "notes": string } or null if rest,
+  "decision": "keep" | "adjust" | "swap" | "rest" | "move",
+  "todays_run": { "type": string, "distance_km": number, "notes": string } or null if rest or move,
   "reason": "1-2 sentences, mentioning a specific number from their data",
   "still_on_track": true | false,
   "on_track_message": "1 short sentence"

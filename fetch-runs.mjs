@@ -3,7 +3,7 @@ import { db } from './db.mjs'
 
 const api_key = process.env.GARMIN_PERSONAL_API_KEY;
 const api_url = 'https://personal.connectapi.garmin.com/personalapitoken-service/personal-api/personal-api-key/token';
-const runs_url = 'https://personal.connectapi.garmin.com/activitylist-service/activities/search/activities?start=0&limit=5&activityType=running';
+const runs_url = 'https://personal.connectapi.garmin.com/activitylist-service/activities/search/activities?start=0&limit=20&activityType=running';
 
 if (api_key) {
     console.log('Key exists')
